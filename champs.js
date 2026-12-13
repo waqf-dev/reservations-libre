@@ -107,7 +107,7 @@
       { libelle: "Téléphone", type: "telephone", visible_pointage: "masque", liaison: true },
       { libelle: "Nombre de personnes", type: "nombre", visible_pointage: "oui" },
       { libelle: "Acompte versé", type: "montant" },
-      { libelle: "Mode de règlement", type: "choix", options: ["Espèces", "Chèque", "Carte bancaire", "Virement", "HelloAsso"] },
+      { libelle: "Mode de règlement", type: "choix", options: ["Espèces", "Chèque", "Carte bancaire", "Virement", "HelloAsso"], liaison: true },
       { libelle: "Commentaire", type: "texte_long" },
     ] },
     aid: { nom: "Aïd (réservation de moutons)", champs: [
@@ -120,7 +120,7 @@
       { libelle: "Responsable associatif", type: "texte" },
       { libelle: "Nombre de moutons", type: "nombre", obligatoire: true, visible_pointage: "oui", liaison: true },
       { libelle: "Acompte versé", type: "montant", liaison: true },
-      { libelle: "Mode de règlement", type: "choix", options: ["Espèces", "Chèque", "Carte bancaire", "Virement", "HelloAsso"] },
+      { libelle: "Mode de règlement", type: "choix", options: ["Espèces", "Chèque", "Carte bancaire", "Virement", "HelloAsso"], liaison: true },
       { libelle: "Commentaires", type: "texte_long" },
     ] },
   };
