@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest-pointage.webmanifest">
+<link rel="icon" href="icones/icone.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icones/icone-180.png">
+<meta name="theme-color" content="#0f766e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pointage">
+<meta name="robots" content="noindex">
+<title>Pointage — %NOM%</title>
+<link rel="stylesheet" href="app.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="champs.js"></script>
+<script src="data.js"></script>
+<script src="marque.js"></script>
+</head>
+<body data-page-module="pointage">
+<div id="demo" class="demo-banner" hidden>Mode démonstration : code 12345678.</div>
+<header class="top">
+  <div class="wrap">
+    <div class="grow">
+      <h1 id="p-titre">Pointage</h1>
+      <div class="sub"><span data-nom></span> <span id="p-sous"></span></div>
+    </div>
+    <span class="pt-sync" id="p-sync"></span>
+    <button id="p-code-chg" hidden>Changer de code</button>
+  </div>
+</header>
+<main class="wrap" id="main" style="max-width:720px"></main>
+<div id="sheet" class="sheet-bg" hidden><div class="sheet" id="sheet-body" style="max-width:480px"></div></div>
+<script>
+(function () {
+  "use strict";
+  const C = window.CHAMPS, esc = C.esc, $ = (s) => document.querySelector(s), main = $("#main");
+  const KC = "reservations_code", KF = "reservations_attente";
+  let CODE = "", D = null, FILTRE = "non", RECH = "", dernier = 0, horsLigne = false, minuteur = null;
+  if (!DB.live) $("#demo").hidden = false;
+
+  // Arrivées en attente d'envoi (réseau coupé) : rejouées dès que possible
+  const attente = () => JSON.parse(localStorage.getItem(KF) || "[]");
+  const setAttente = (l) => localStorage.setItem(KF, JSON.stringify(l));
+
+  function ecranCode(m) {
+    clearInterval(minuteur); D = null; $("#p-code-chg").hidden = true; $("#p-sous").textContent = ""; $("#p-titre").textContent = "Pointage";
+    main.innerHTML = `<form class="card" id="f-code" style="margin-top:30px"><h2 style="font-size:18px">Code de pointage</h2>
+      <p class="muted small">Tapez le code à 8 chiffres donné par les responsables.</p>
+      <input type="text" id="code" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="0000 0000" style="font-size:24px;letter-spacing:3px;text-align:center">
+      <div id="c-msg"></div><button class="btn primary" style="width:100%;margin-top:12px">Ouvrir la liste</button>
+      <p class="small" data-contact style="margin-top:10px"></p></form>`;
+    if (m) { const e = document.createElement("div"); e.className = "msg err"; e.textContent = m; $("#c-msg").append(e); }
+    $("#f-code").onsubmit = (e) => { e.preventDefault(); ouvrir($("#code").value.replace(/\D/g, "")); };
+    window.MARQUE.then((s) => window.MARQUE_APPLIQUER(s));
+  }
+  async function ouvrir(code) {
+    try {
+      D = await DB.pointageOuvrir(code); CODE = code; localStorage.setItem(KC, code); dernier = Date.now(); horsLigne = false;
+      $("#p-titre").textContent = D.evenement.nom; $("#p-sous").textContent = "· poste : " + D.poste + (D.evenement.date ? " · " + C.afficher("date", D.evenement.date) : "");
+      $("#p-code-chg").hidden = false;
+      appliquerAttente(); dessiner();
+      clearInterval(minuteur); minuteur = setInterval(sync, 3000);
+    } catch (x) {
+      if (/Code inconnu|désactivé|Trop/.test(x.message)) { localStorage.removeItem(KC); ecranCode(x.message); }
+      else if (D === null && code) ecranCode("Connexion impossible : " + x.message);
+    }
+  }
+  $("#p-code-chg").onclick = () => { localStorage.removeItem(KC); ecranCode(); };
+
+  function appliquerAttente() {
+    for (const a of attente()) { const r = D.liste.find((x) => x.id === a.id); if (r) { r.arrive_le = a.arrive ? r.arrive_le || a.le : null; r.arrive_par = a.arrive ? r.arrive_par || D.poste : ""; } }
+  }
+  async function viderAttente() {
+    let l = attente();
+    while (l.length) {
+      const a = l[0];
+      try { await DB.pointageMarquer(CODE, a.id, a.arrive); }
+      catch (x) { if (/introuvable/i.test(x.message)) { /* réservation supprimée : on abandonne ce pointage */ } else throw x; }
+      l = attente().slice(1); setAttente(l);
+    }
+  }
+  async function sync() {
+    if (document.hidden || !CODE) return;
+    try {
+      await viderAttente();
+      const etat = await DB.pointageEtat(CODE);
+      const ids = new Set(D.liste.map((r) => r.id));
+      if (etat.length !== D.liste.length || etat.some(([id]) => !ids.has(id)) || Date.now() - dernier > 60000) { const z = await DB.pointageOuvrir(CODE); D = z; dernier = Date.now(); }
+      else { const m = new Map(etat.map(([id, le, par]) => [id, [le, par]])); D.liste.forEach((r) => { [r.arrive_le, r.arrive_par] = m.get(r.id); }); }
+      appliquerAttente(); horsLigne = false; dessiner(true);
+    } catch (x) {
+      if (/Code inconnu|désactivé/.test(x.message)) { localStorage.removeItem(KC); return ecranCode(x.message); }
+      horsLigne = true; majSync();
+    }
+  }
+  function majSync() {
+    const n = attente().length, s = $("#p-sync");
+    s.className = "pt-sync" + (horsLigne || n ? " hs" : "");
+    s.textContent = horsLigne ? "● hors ligne" + (n ? ` · ${n} en attente d'envoi` : "") : n ? `● envoi en cours (${n})` : "● synchronisé";
+  }
+
+  const nomDe = (r) => D.champs.filter((c) => c.type === "texte").slice(0, 2).map((c) => r.donnees[c.cle]).filter(Boolean).join(" ") || "Réservation n° " + r.numero;
+  function dessiner(seulementListe) {
+    if (!D) return;
+    const n = D.liste.length, a = D.liste.filter((r) => r.arrive_le).length;
+    if (!seulementListe || !$("#p-liste")) {
+      main.innerHTML = `<div class="pt-compteurs"><div class="v"><b id="k-a"></b><span>arrivés</span></div><div class="o"><b id="k-n"></b><span>pas encore</span></div><div><b id="k-t"></b><span>réservations</span></div></div>
+        <div class="pt-recherche"><input type="search" id="p-rech" placeholder="Nom, n° ou 4 derniers chiffres du tél." value="${esc(RECH)}" autocomplete="off">
+        <div class="toolbar" style="margin-top:6px"><span class="chip" data-f="non">Pas encore</span><span class="chip" data-f="arr">Arrivés</span><span class="chip" data-f="tous">Tous</span></div></div>
+        <div id="p-liste"></div>`;
+      $("#p-rech").oninput = (e) => { RECH = e.target.value; dessiner(true); };
+      document.querySelectorAll("[data-f]").forEach((c) => (c.onclick = () => { FILTRE = c.dataset.f; dessiner(true); }));
+    }
+    $("#k-a").textContent = a; $("#k-n").textContent = n - a; $("#k-t").textContent = n;
+    document.querySelectorAll("[data-f]").forEach((c) => c.classList.toggle("on", c.dataset.f === FILTRE));
+    const q = C.norm(RECH), qd = RECH.replace(/\D/g, "");
+    const l = D.liste.filter((r) => (FILTRE === "arr" ? r.arrive_le : FILTRE === "non" ? !r.arrive_le : true))
+      .filter((r) => !q || String(r.numero) === RECH.trim() || C.norm(Object.values(r.donnees).join(" ")).includes(q) || (qd.length >= 2 && Object.values(r.donnees).some((v) => String(v).replace(/\D/g, "").includes(qd))))
+      .sort((x, y) => (FILTRE === "arr" ? String(y.arrive_le).localeCompare(String(x.arrive_le)) : C.norm(nomDe(x)).localeCompare(C.norm(nomDe(y)))));
+    const autres = D.champs.filter((c) => c.type !== "texte" || D.champs.filter((d) => d.type === "texte").indexOf(c) > 1);
+    $("#p-liste").innerHTML = l.slice(0, 300).map((r) => `<button class="pt-l ${r.arrive_le ? "ok" : ""}" data-id="${r.id}"><span class="n">${r.numero}</span>
+      <span class="mid"><span class="nm">${esc(nomDe(r))}</span><br><span class="dt">${autres.map((c) => r.donnees[c.cle] !== undefined ? esc((c.type === "nombre" ? c.libelle + " : " : "") + C.afficher(c.type, r.donnees[c.cle])) : "").filter(Boolean).join(" · ")}</span></span>
+      <span class="st">${r.arrive_le ? "✓ " + C.heure(r.arrive_le) : "Pointer"}</span></button>`).join("") +
+      (l.length > 300 ? `<p class="muted small">${l.length - 300} autres : affinez la recherche.</p>` : "") + (l.length ? "" : `<p class="muted" style="text-align:center;margin-top:20px">${RECH ? "Aucun résultat." : FILTRE === "non" ? "Tout le monde est arrivé." : "Personne."}</p>`);
+    document.querySelectorAll(".pt-l").forEach((b) => (b.onclick = () => basculer(D.liste.find((r) => r.id === b.dataset.id))));
+    majSync();
+  }
+  function basculer(r) {
+    if (!r.arrive_le) return marquer(r, true);
+    const fond = $("#sheet"), c = $("#sheet-body");
+    c.innerHTML = `<h2 style="font-size:18px">Annuler l'arrivée ?</h2><p><b>${esc(nomDe(r))}</b> (n° ${r.numero}) est pointé arrivé à ${C.heure(r.arrive_le)}${r.arrive_par ? " par « " + esc(r.arrive_par) + " »" : ""}.</p>
+      <div class="toolbar"><button class="btn" id="s-non">Non, garder</button><span class="grow"></span><button class="btn danger" id="s-oui">Annuler l'arrivée</button></div>`;
+    fond.hidden = false;
+    $("#s-non").onclick = () => (fond.hidden = true);
+    fond.onclick = (e) => { if (e.target === fond) fond.hidden = true; };
+    $("#s-oui").onclick = () => { fond.hidden = true; marquer(r, false); };
+  }
+  async function marquer(r, arrive) {
+    const le = new Date().toISOString();
+    r.arrive_le = arrive ? le : null; r.arrive_par = arrive ? D.poste : "";
+    if (arrive && RECH) { RECH = ""; const i = $("#p-rech"); if (i) i.value = ""; }
+    dessiner(true);
+    setAttente([...attente(), { id: r.id, arrive, le }]);
+    try { await viderAttente(); horsLigne = false; } catch (x) { horsLigne = true; }
+    majSync();
+    if (arrive && $("#p-rech")) $("#p-rech").focus();
+  }
+
+  const h = location.hash.match(/code=(\d{8})/);
+  if (h) history.replaceState(null, "", location.pathname);
+  const k = h ? h[1] : localStorage.getItem(KC);
+  window.MARQUE.then(() => (k ? ouvrir(k) : ecranCode()));
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
+})();
+</script>
+</body>
+</html>

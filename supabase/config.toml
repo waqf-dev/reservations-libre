@@ -1,0 +1,6 @@
+# Configuration minimale pour la ligne de commande Supabase (mise à jour automatique).
+project_id = "reservations-libre"
+
+[auth]
+# Les comptes sont créés depuis l'appli (premier compte, puis onglet Responsables) : pas d'inscription libre.
+enable_signup = false

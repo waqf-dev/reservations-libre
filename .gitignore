@@ -1,0 +1,6 @@
+node_modules/
+.env*
+*.zip
+.wrangler/
+supabase/.temp/
+supabase/.branches/

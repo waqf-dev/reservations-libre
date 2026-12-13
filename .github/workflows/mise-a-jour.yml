@@ -1,0 +1,98 @@
+# Mise à jour automatique d'une structure (Réservations, version marque blanche).
+# Chaque nuit, et à la demande (onglet Actions → « Mise à jour automatique » → Run workflow) :
+#   1. récupère la dernière version du dépôt d'origine ;
+#   2. vérifie les règles de sécurité de la base (tests) ;
+#   3. met à jour VOTRE base Supabase (migrations) ;
+#   4. publie le code dans votre dépôt → Cloudflare Pages republie votre site.
+# Rien ne se passe tant que la variable SUPABASE_PROJECT_REF n'est pas réglée (voir docs/INSTALLER.md).
+# Ne modifiez aucun fichier du dépôt : vos réglages vivent dans l'appli (écran Structure), Supabase et Cloudflare.
+name: Mise à jour automatique
+
+on:
+  schedule:
+    - cron: '37 2 * * *'   # chaque nuit vers 3 h (heure de Paris)
+  workflow_dispatch:
+    inputs:
+      forcer:
+        description: "Tout redéployer même sans nouvelle version (première installation : cochez)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: mise-a-jour
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  mise-a-jour:
+    if: vars.SUPABASE_PROJECT_REF != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DEPOT_SOURCE: ${{ vars.DEPOT_SOURCE || 'https://github.com/waqf-dev/reservations-libre.git' }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJET: ${{ vars.SUPABASE_PROJECT_REF }}
+      SUPABASE_YES: '1'
+      CLI: npx --yes supabase@3.5.0
+    steps:
+      - name: Récupérer votre dépôt
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.JETON_GITHUB || github.token }}
+
+      - name: Chercher une nouvelle version
+        id: version
+        run: |
+          git config user.name "mise-a-jour-automatique"
+          git config user.email "actions@users.noreply.github.com"
+          git remote add source "$DEPOT_SOURCE"
+          git fetch --quiet source main
+          AVANT=$(git rev-parse HEAD)
+          if git merge-base --is-ancestor source/main HEAD; then
+            echo "Votre dépôt est déjà à jour."; echo "nouvelle=false" >> "$GITHUB_OUTPUT"
+          elif git merge-base --is-ancestor HEAD source/main; then
+            git merge --ff-only --quiet source/main
+            echo "Nouvelle version : $(git log --oneline -1)"; git log --oneline "$AVANT..HEAD" | head -50
+            echo "nouvelle=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Votre dépôt contient des modifications qui ne viennent pas du dépôt d'origine : la mise à jour automatique est impossible. Voir docs/INSTALLER.md, section « Dépannage »."
+            exit 1
+          fi
+
+      - name: Préparer
+        if: steps.version.outputs.nouvelle == 'true' || inputs.forcer == true
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Vérifier les règles de sécurité de la base (tests)
+        if: steps.version.outputs.nouvelle == 'true' || inputs.forcer == true
+        run: |
+          npm install --no-audit --no-fund
+          npm run test:sql
+
+      - name: Mettre à jour la base de données
+        if: steps.version.outputs.nouvelle == 'true' || inputs.forcer == true
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$SUPABASE_DB_PASSWORD" ]; then
+            echo "::error::Secrets SUPABASE_ACCESS_TOKEN et SUPABASE_DB_PASSWORD manquants (Settings → Secrets and variables → Actions)."; exit 1
+          fi
+          $CLI link --project-ref "$PROJET" --password "$SUPABASE_DB_PASSWORD"
+          $CLI db push --remote --password "$SUPABASE_DB_PASSWORD" --yes
+
+      - name: Publier (Cloudflare Pages republie votre site)
+        if: steps.version.outputs.nouvelle == 'true'
+        run: |
+          if ! git push origin HEAD:main; then
+            echo "::error::Publication refusée. Si la mise à jour modifie .github/workflows, ajoutez le secret JETON_GITHUB (voir le guide)."; exit 1
+          fi
+
+      - name: Garder la mise à jour automatique active
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/mise-a-jour.yml/enable" || true

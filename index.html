@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icones/icone.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icones/icone-180.png">
+<meta name="theme-color" content="#0f766e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Réservations">
+<meta name="robots" content="noindex">
+<title>Réservations — %NOM%</title>
+<link rel="stylesheet" href="app.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="config.js"></script>
+<script src="champs.js"></script>
+<script src="data.js"></script>
+<script src="marque.js"></script>
+</head>
+<body data-suggestion>
+<div id="demo" class="demo-banner" hidden>Mode démonstration : données fictives, enregistrées dans ce navigateur uniquement (connexion libre). Code de pointage de démo : 12345678.</div>
+<header class="top">
+  <div class="wrap">
+    <div class="grow">
+      <h1>Réservations</h1>
+      <div class="sub"><span data-nom></span> · liste des réservations et pointage des arrivées</div>
+    </div>
+    <div class="evt-bar" id="evt-bar" hidden>
+      <select id="evt-sel" aria-label="Événement"></select>
+      <button id="evt-nouveau" type="button">＋ Événement</button>
+    </div>
+    <button id="logout" hidden>Déconnexion</button>
+  </div>
+</header>
+
+<section id="login" class="wrap" hidden>
+  <form class="card" id="login-form" style="max-width:380px;margin:40px auto">
+    <h2 style="font-size:18px" id="login-titre">Connexion</h2>
+    <p class="muted small" id="login-aide" hidden>Première utilisation : créez le compte de l'administrateur (votre numéro de portable et un mot de passe d'au moins 8 caractères).</p>
+    <div id="login-nom-zone" hidden>
+      <label class="f" for="login-nom">Votre nom</label>
+      <input type="text" id="login-nom" autocomplete="name">
+    </div>
+    <label class="f" for="login-tel">Numéro de téléphone</label>
+    <input type="tel" id="login-tel" inputmode="tel" autocomplete="username" placeholder="06 12 34 56 78">
+    <label class="f" for="login-pw">Mot de passe</label>
+    <input type="password" id="login-pw" autocomplete="current-password">
+    <div id="login-msg"></div>
+    <button class="btn primary" style="width:100%;margin-top:14px" id="login-btn">Se connecter</button>
+  </form>
+</section>
+
+<nav class="tabs" id="tabs" hidden>
+  <button data-tab="accueil" class="on">Accueil</button>
+  <button data-tab="liste">Réservations</button>
+  <button data-tab="champs">Événement &amp; champs</button>
+  <button data-tab="pointage" data-module="pointage">Pointage</button>
+  <button data-tab="liaisons" hidden>Liaisons</button>
+  <button data-tab="resp">Responsables</button>
+  <button data-tab="structure" hidden>Structure</button>
+</nav>
+<main class="wrap" id="main"></main>
+
+<div id="sheet" class="sheet-bg" hidden><div class="sheet" id="sheet-body" style="max-width:640px"></div></div>
+<div id="print-zone"></div>
+<script src="app.js"></script>
+</body>
+</html>
